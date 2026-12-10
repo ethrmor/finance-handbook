@@ -9,6 +9,7 @@ import {
 import { Button } from "@/components/ui/button"
 import { HugeiconsIcon } from "@hugeicons/react"
 import { Menu01Icon } from "@hugeicons/core-free-icons"
+import { getDailyTip } from "@/lib/dailyTip"
 
 interface NavItem {
   title: string
@@ -23,10 +24,9 @@ interface NavSection {
 interface MobileNavProps {
   currentPath?: string
   sections: NavSection[]
-  dailyTip: string
 }
 
-export function MobileNav({ currentPath, sections, dailyTip }: MobileNavProps) {
+export function MobileNav({ currentPath, sections }: MobileNavProps) {
   const [open, setOpen] = React.useState(false)
   const isTopicsPage = currentPath === "/topics" || currentPath?.startsWith("/topics/")
 
@@ -123,7 +123,7 @@ export function MobileNav({ currentPath, sections, dailyTip }: MobileNavProps) {
               <p className="text-[10px] font-heading text-muted-foreground uppercase tracking-wider mb-2">
                 Daily Tip
               </p>
-              <p className="text-xs text-foreground leading-relaxed">{dailyTip}</p>
+              <p className="text-xs text-foreground leading-relaxed">{getDailyTip()}</p>
             </div>
           </div>
 

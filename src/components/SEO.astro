@@ -25,7 +25,7 @@ const {
   tags,
 } = Astro.props
 
-const site = Astro.site?.toString() || "https://financialhandbook.dev"
+const site = Astro.site?.toString() || "https://handbook.ethrmor.com"
 const pathname = Astro.url.pathname
 const canonicalURL = canonical ? new URL(canonical, site) : new URL(pathname, site)
 const ogImageURL = new URL(image, site)

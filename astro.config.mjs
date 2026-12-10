@@ -6,7 +6,7 @@ import react from "@astrojs/react"
 
 // https://astro.build/config
 export default defineConfig({
-  site: "https://financialhandbook.dev",
+  site: "https://handbook.ethrmor.com",
   vite: {
     plugins: [tailwindcss()],
   },

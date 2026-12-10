@@ -2,6 +2,7 @@
 import "@/styles/global.css"
 import { MobileNav } from "@/components/MobileNav"
 import SEO from "@/components/SEO.astro"
+import { dailyTips, getDailyTip } from "@/lib/dailyTip"
 
 interface SEOProps {
   title?: string
@@ -75,24 +76,6 @@ const pageSEO = {
 }
 const isTopicsPage = currentPath === "/topics" || currentPath?.startsWith("/topics/")
 
-const tips = [
-  "Compound interest is your best friend — start investing early, even small amounts.",
-  "Aim to save 3-6 months of living expenses for your emergency fund.",
-  "Check your credit report for free at AnnualCreditReport.com once a year.",
-  "Pay yourself first: automate transfers to savings right after payday.",
-  "High-yield savings accounts can earn 10x+ more than traditional savings.",
-  "The 50/30/20 rule: 50% needs, 30% wants, 20% savings/debt.",
-  "Employer 401(k) match is free money — always contribute enough to get it.",
-  "Avoid lifestyle creep: increase savings rate when you get a raise.",
-  "Keep an eye on subscription services — cancel ones you don't use.",
-  "Review your insurance coverage annually to ensure you're not overpaying.",
-]
-
-const now = new Date()
-const startOfYear = new Date(now.getFullYear(), 0, 0)
-const dayOfYear = Math.floor((now.getTime() - startOfYear.getTime()) / (1000 * 60 * 60 * 24))
-const dailyTip = tips[dayOfYear % tips.length]
-
 const navSections = [
   { label: "Essentials", items: essentialNavItems },
   { label: "Income & Spending", items: incomeNavItems },
@@ -113,7 +96,7 @@ const totalTopics = navSections.reduce((sum, s) => sum + s.items.length, 0)
     <!-- Mobile Header -->
     <header class="lg:hidden sticky top-0 z-40 w-full border-b border-border/50 bg-background/95 backdrop-blur supports-backdrop-filter:bg-background/60">
       <div class="flex h-14 items-center px-4">
-        <MobileNav client:load currentPath={currentPath} sections={navSections} dailyTip={dailyTip} />
+        <MobileNav client:load currentPath={currentPath} sections={navSections} />
         <a href="/" class="ml-3 font-heading text-lg font-semibold tracking-tight">
           Financial Handbook
         </a>
@@ -206,7 +189,13 @@ const totalTopics = navSections.reduce((sum, s) => sum + s.items.length, 0)
           <div class="mt-auto pt-4 shrink-0">
             <div class="rounded-lg border border-border/50 bg-muted/30 p-4">
               <p class="text-xs font-medium text-foreground mb-1.5">💡 Daily tip</p>
-              <p class="text-xs text-muted-foreground leading-relaxed">{dailyTip}</p>
+              <p id="daily-tip" class="text-xs text-muted-foreground leading-relaxed">{getDailyTip()}</p>
+              {/* Runs before paint so the build-time tip never flashes. Same logic as getDailyTip in lib/dailyTip.ts. */}
+              <script is:inline define:vars={{ dailyTips }}>
+                const now = new Date()
+                const day = Date.UTC(now.getFullYear(), now.getMonth(), now.getDate()) / 86400000
+                document.getElementById("daily-tip").textContent = dailyTips[day % dailyTips.length]
+              </script>
             </div>
           </div>
 
