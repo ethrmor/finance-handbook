@@ -1,266 +1,156 @@
-"use client";
+import { dollarCostAverage } from "@/lib/finance"
+import { money, moneyExact, percent } from "@/lib/format"
+import { cn } from "@/lib/utils"
+import { Calculator, Figure, Inputs, Lead } from "./calculator/Calculator"
+import { Choice } from "./calculator/Choice"
+import { NumberField } from "./calculator/NumberField"
+import { plotInset } from "./calculator/theme"
+import { TimeChart } from "./calculator/TimeChart"
+import { useInputs } from "./calculator/useInputs"
 
-import { useState, useMemo } from "react";
-import {
-  CalculatorField,
-  CalculatorToggle,
-  StatCard,
-  StatsGrid,
-  InfoBox,
-  CalculatorShell,
-} from "@/components/ui/calculator-shared";
-import {
-  ChartContainer,
-  ChartTooltip,
-  ChartTooltipContent,
-  ChartLegend,
-  ChartLegendContent,
-} from "@/components/ui/chart";
-import type { ChartConfig } from "@/components/ui/chart";
-import {
-  LineChart,
-  Line,
-  XAxis,
-  YAxis,
-  CartesianGrid,
-} from "recharts";
+type Market = "dip" | "bumpy" | "rise" | "fall"
 
-const DEFAULT_MONTHLY = 300;
-const DEFAULT_YEARS = 20;
-const DEFAULT_RATE = 10;
-const DEFAULT_VOLATILITY = 1;
-
-const MAX_MONTHLY = 5_000;
-const MAX_YEARS = 40;
-const MAX_RATE = 20;
-
-const VOLATILITY_LABELS = ["Low", "Medium", "High"] as const;
-const VOLATILITY_VALUES = [0.5, 1, 1.5] as const;
-
-function fmt$(n: number): string {
-  return n.toLocaleString("en-US", {
-    style: "currency",
-    currency: "USD",
-    minimumFractionDigits: 0,
-    maximumFractionDigits: 0,
-  });
-}
-
-function seededRandom(seed: number): () => number {
-  let s = seed;
-  return () => {
-    s = (s * 16807 + 0) % 2147483647;
-    return (s - 1) / 2147483646;
-  };
-}
-
-interface MonthPoint {
-  month: number;
-  smoothValue: number;
-  volatileValue: number;
-  invested: number;
-}
-
-function calculateDCA(
-  monthly: number,
-  years: number,
-  annualRate: number,
-  volatilityIdx: number
-) {
-  const r = annualRate / 100;
-  const monthlyRate = r / 12;
-  const volMultiplier = VOLATILITY_VALUES[volatilityIdx];
-  const totalMonths = years * 12;
-
-  const rand = seededRandom(42);
-  const points: MonthPoint[] = [];
-
-  let smoothBalance = 0;
-  let volatileBalance = 0;
-  let totalInvested = 0;
-
-  for (let m = 1; m <= totalMonths; m++) {
-    totalInvested += monthly;
-    smoothBalance = smoothBalance * (1 + monthlyRate) + monthly;
-
-    const noise = (rand() - 0.5) * 2 * volMultiplier * monthlyRate * 3;
-    volatileBalance = volatileBalance * (1 + monthlyRate + noise) + monthly;
-    volatileBalance = Math.max(volatileBalance, totalInvested * 0.3);
-
-    if (m % Math.max(1, Math.floor(totalMonths / 24)) === 0 || m === totalMonths) {
-      points.push({
-        month: m,
-        smoothValue: smoothBalance,
-        volatileValue: volatileBalance,
-        invested: totalInvested,
-      });
-    }
-  }
-
-  const finalSmooth = smoothBalance;
-  const finalVolatile = volatileBalance;
-
-  return {
-    totalInvested,
-    smoothFinal: finalSmooth,
-    volatileFinal: finalVolatile,
-    points,
-  };
-}
-
-const chartConfig = {
-  smoothValue: {
-    label: "Smooth growth",
-    color: "hsl(var(--primary))",
+const MARKETS: Record<Market, { label: string; prices: number[] }> = {
+  dip: {
+    label: "Dips, recovers",
+    prices: [50, 46, 40, 34, 30, 31, 35, 38, 43, 47, 50, 52],
   },
-  volatileValue: {
-    label: "With volatility",
-    color: "hsl(var(--chart-4))",
+  bumpy: {
+    label: "Bounces around",
+    prices: [50, 57, 45, 53, 40, 48, 58, 44, 55, 47, 60, 54],
   },
-  invested: {
-    label: "Amount invested",
-    color: "hsl(var(--muted-foreground))",
+  rise: {
+    label: "Climbs steadily",
+    prices: [50, 51, 53, 54, 56, 57, 59, 61, 62, 64, 66, 68],
   },
-} satisfies ChartConfig;
+  fall: {
+    label: "Slides all year",
+    prices: [50, 49, 47, 45, 44, 42, 40, 39, 37, 36, 34, 33],
+  },
+}
+
+const DEFAULTS = { monthly: 300, market: "dip" as Market }
 
 export default function DCASimulator() {
-  const [monthly, setMonthly] = useState(DEFAULT_MONTHLY);
-  const [years, setYears] = useState(DEFAULT_YEARS);
-  const [rate, setRate] = useState(DEFAULT_RATE);
-  const [volatility, setVolatility] = useState(DEFAULT_VOLATILITY);
-
-  const result = useMemo(
-    () => calculateDCA(monthly, years, rate, volatility),
-    [monthly, years, rate, volatility]
-  );
-
-  const chartData = useMemo(
-    () =>
-      result.points.map((p) => ({
-        ...p,
-        yearLabel: `Yr ${(p.month / 12).toFixed(1)}`,
-      })),
-    [result.points]
-  );
+  const { values: v, bind, changed, reset } = useInputs(DEFAULTS)
+  const { prices } = MARKETS[v.market]
+  const r = dollarCostAverage(v.monthly, prices)
+  const discount = (1 - r.averageCost / r.averagePrice) * 100
+  const gap = r.value - r.lumpSumValue
+  const most = Math.max(...r.shares)
 
   return (
-    <CalculatorShell
-      title="Dollar-Cost Averaging Simulator"
-      description="Investing a fixed amount every month smooths out market ups and downs. See how steady contributions ride through volatility."
-    >
-      <div className="flex flex-col gap-4">
-        <CalculatorField
-          id="dca-monthly"
-          label="Monthly Investment"
-          prefix="$"
-          value={monthly}
-          onChange={setMonthly}
-          min={0}
-          max={MAX_MONTHLY}
-          step={50}
-        />
-        <CalculatorField
-          id="dca-years"
-          label="Investment Period"
-          suffix="yrs"
-          value={years}
-          onChange={setYears}
-          min={1}
-          max={MAX_YEARS}
-          step={1}
-        />
-        <CalculatorField
-          id="dca-rate"
-          label="Assumed Annual Return"
-          suffix="%"
-          value={rate}
-          onChange={setRate}
-          min={0}
-          max={MAX_RATE}
-          step={0.5}
-        />
-        <div className="flex flex-col gap-2">
-          <span className="text-sm text-muted-foreground">Volatility</span>
-          <CalculatorToggle
-            options={VOLATILITY_LABELS.map((label, i) => ({
-              value: String(i),
-              label,
+    <Calculator
+      title="How does buying every month work?"
+      changed={changed}
+      onReset={reset}
+      answer={
+        v.monthly === 0 ? (
+          <Lead>Enter a monthly amount to see what it buys.</Lead>
+        ) : (
+          <>
+            <Lead>
+              You&apos;d pay <Figure>{moneyExact(r.averageCost)}</Figure> a
+              share. The average price that year was{" "}
+              <Figure>{moneyExact(r.averagePrice)}</Figure>.
+            </Lead>
+            <p>
+              The same {money(v.monthly)} buys more shares when the price is low
+              and fewer when it&apos;s high, which works out{" "}
+              {percent(discount, 1)} cheaper here. Your {money(r.invested)} ends
+              the year worth {money(r.value)}.
+            </p>
+            <p>
+              Investing all {money(r.invested)} on day one would have ended at{" "}
+              {money(r.lumpSumValue)},{" "}
+              {gap >= 0
+                ? `so spreading it out came out ${money(gap)} ahead.`
+                : `${money(-gap)} more. When prices mostly rise, money invested sooner wins.`}
+            </p>
+          </>
+        )
+      }
+      inputs={
+        <Inputs className="sm:grid-cols-1">
+          <Choice
+            label="What the market does"
+            options={(Object.keys(MARKETS) as Market[]).map((value) => ({
+              value,
+              label: MARKETS[value].label,
             }))}
-            value={String(volatility)}
-            onChange={(v: string) => setVolatility(Number(v))}
+            {...bind("market")}
           />
-        </div>
-      </div>
-
-      <StatsGrid cols={3}>
-        <StatCard label="Total Invested" value={fmt$(result.totalInvested)} />
-        <StatCard label="Smooth Growth" value={fmt$(result.smoothFinal)} highlight />
-        <StatCard label="With Volatility" value={fmt$(result.volatileFinal)} />
-      </StatsGrid>
-
-      {chartData.length > 1 && (
-        <div>
-          <p className="text-xs text-muted-foreground mb-3">
-            Growth trajectory: smooth path vs. actual returns with volatility
+          <NumberField
+            label="Invested each month"
+            prefix="$"
+            max={20_000}
+            slideMax={2_000}
+            step={25}
+            {...bind("monthly")}
+          />
+        </Inputs>
+      }
+      assumptions={
+        <>
+          <p>
+            These are four made-up years for one fund, picked to show the
+            mechanics. They aren&apos;t forecasts. You buy once a month, can own
+            part of a share, and pay no trading fees.
           </p>
-          <ChartContainer config={chartConfig} className="h-52 w-full">
-            <LineChart data={chartData} margin={{ top: 5, right: 10, left: 10, bottom: 5 }}>
-              <CartesianGrid vertical={false} />
-              <XAxis
-                dataKey="yearLabel"
-                tickLine={false}
-                axisLine={false}
-              />
-              <YAxis
-                tickLine={false}
-                axisLine={false}
-                tickFormatter={(v: number) => fmt$(v)}
-                width={80}
-              />
-              <ChartTooltip
-                content={
-                  <ChartTooltipContent
-                    formatter={(value) => fmt$(Number(value ?? 0))}
-                  />
-                }
-              />
-              <ChartLegend content={<ChartLegendContent />} />
-              <Line
-                type="monotone"
-                dataKey="smoothValue"
-                stroke="var(--color-smoothValue)"
-                strokeWidth={2}
-                dot={false}
-                name="smoothValue"
-              />
-              <Line
-                type="monotone"
-                dataKey="volatileValue"
-                stroke="var(--color-volatileValue)"
-                strokeWidth={2}
-                dot={false}
-                name="volatileValue"
-              />
-              <Line
-                type="monotone"
-                dataKey="invested"
-                stroke="var(--color-invested)"
-                strokeWidth={1.5}
-                strokeDasharray="4 3"
-                dot={false}
-                name="invested"
-              />
-            </LineChart>
-          </ChartContainer>
-        </div>
-      )}
-
-      <InfoBox type="default">
-        With dollar-cost averaging, you invest the same amount every month regardless of price.
-        When the market dips, your money buys more shares; when it rises, you buy fewer.
-        Over time, this smooths out the average price you pay — and removes the stress of
-        trying to time the market.
-      </InfoBox>
-    </CalculatorShell>
-  );
+          <p>
+            Most people invest monthly because that&apos;s when they get paid,
+            and it works well for that. If you already have a lump sum,
+            investing it right away has won more often than not, because markets
+            rise more often than they fall.
+          </p>
+        </>
+      }
+      table={{
+        caption: "Price and shares bought by month",
+        columns: ["Month", "Price", "Shares bought"],
+        rows: prices.map((p, i) => [
+          i + 1,
+          moneyExact(p),
+          r.shares[i].toFixed(2),
+        ]),
+      }}
+    >
+      <TimeChart
+        label="Share price by month"
+        rest={prices.indexOf(Math.min(...prices))}
+        pointLabel={(i) => `Month ${i + 1}`}
+        tickLabel={(i) => String(i + 1)}
+        tickSteps={[1, 2, 3]}
+        formatValue={moneyExact}
+        height={190}
+        series={[{ label: "Share price", tone: "in", values: prices }]}
+        extra={(i) => [
+          { label: "Shares you buy", value: r.shares[i].toFixed(2) },
+        ]}
+        below={(at) => (
+          <div style={plotInset} aria-hidden="true">
+            <p className="mt-3 mb-2 text-sm text-tool-ink">
+              Shares bought each month
+            </p>
+            <div className="relative h-20">
+              {r.shares.map((s, i) => (
+                <div
+                  key={i}
+                  className={cn(
+                    "absolute bottom-0 w-[5%] max-w-6 -translate-x-1/2 rounded-t-[3px] transition-[height,opacity] duration-200 motion-reduce:transition-none",
+                    i !== at && "opacity-45"
+                  )}
+                  style={{
+                    left: `${(i / (r.shares.length - 1)) * 100}%`,
+                    height: `${most > 0 ? (s / most) * 100 : 0}%`,
+                    backgroundColor: "var(--viz-gain)",
+                  }}
+                />
+              ))}
+            </div>
+          </div>
+        )}
+      />
+    </Calculator>
+  )
 }

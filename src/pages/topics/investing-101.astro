@@ -35,7 +35,7 @@ const nextTopic = getNextTopic("/topics/investing-101")
     </p>
 
     <div class="mt-6">
-      <CompoundInterestCalculator client:load />
+      <CompoundInterestCalculator client:visible />
     </div>
 
     <!-- The Breakdown -->
@@ -62,7 +62,7 @@ const nextTopic = getNextTopic("/topics/investing-101")
     </ul>
 
     <div class="mt-6">
-      <DCASimulator client:load />
+      <DCASimulator client:visible />
     </div>
 
     <h3 class="font-heading text-lg font-medium mt-8 mb-2">Retirement Accounts</h3>
@@ -92,13 +92,13 @@ const nextTopic = getNextTopic("/topics/investing-101")
       <li><strong>Waiting to "have enough money" to start.</strong> Most brokerages let you start with $0 and buy fractional shares. Even $25/month into an index fund is infinitely better than $0.</li>
       <li><strong>Trying to time the market.</strong> Studies consistently show that the best days and worst days cluster together. Missing the 10 best days in a 20-year period cuts your returns in half. Nobody — not Wall Street, not your uncle, not a newsletter — can reliably predict market tops and bottoms.</li>
       <li><strong>Picking individual stocks.</strong> Even professionals underperform index funds over time. If you want to "play" with individual stocks, limit it to 5–10% of your portfolio and treat it as entertainment, not your retirement strategy.</li>
-      <li><strong>Ignoring fees.</strong> A 1% annual fee on a $100,000 portfolio costs you $1,000/year. Over 30 years, that 1% fee can eat up $250,000+ of your potential returns. Always check expense ratios.</li>
+      <li><strong>Ignoring fees.</strong> A 1% annual fee on a $100,000 portfolio costs you $1,000/year. Over 30 years, that 1% fee can eat up close to $200,000 of your potential returns. Always check expense ratios.</li>
       <li><strong>Selling during downturns.</strong> The S&P 500 has suffered double-digit drops in 15 of the last 50 years. It has also recovered every single time. Selling in a panic locks in losses permanently.</li>
       <li><strong>Not taking the employer 401(k) match.</strong> A 50% match on 6% of a $60,000 salary is $1,800/year of free money. Over 30 years at 8% growth, that's over $200,000 you walked away from.</li>
     </ul>
 
     <div class="mt-6">
-      <ExpenseRatioCalculator client:load />
+      <ExpenseRatioCalculator client:visible />
     </div>
 
     <!-- Action Steps -->

@@ -1,243 +1,123 @@
-"use client";
+import { growWithFee } from "@/lib/finance"
+import { money, moneyAbout, percent, plural } from "@/lib/format"
+import { Calculator, Figure, Inputs, Lead } from "./calculator/Calculator"
+import { NumberField } from "./calculator/NumberField"
+import { TimeChart } from "./calculator/TimeChart"
+import { useInputs } from "./calculator/useInputs"
 
-import { useState, useMemo } from "react";
-import {
-  CalculatorField,
-  StatCard,
-  StatsGrid,
-  InfoBox,
-  CalculatorShell,
-} from "@/components/ui/calculator-shared";
-import {
-  ChartContainer,
-  ChartTooltip,
-  ChartTooltipContent,
-  ChartLegend,
-  ChartLegendContent,
-} from "@/components/ui/chart";
-import type { ChartConfig } from "@/components/ui/chart";
-import {
-  LineChart,
-  Line,
-  XAxis,
-  YAxis,
-  CartesianGrid,
-} from "recharts";
-
-const DEFAULT_PORTFOLIO = 100_000;
-const DEFAULT_FEE_A = 0.03;
-const DEFAULT_FEE_B = 1.0;
-const DEFAULT_YEARS = 30;
-const DEFAULT_RETURN = 8;
-
-const MAX_PORTFOLIO = 2_000_000;
-const MAX_YEARS = 40;
-const MAX_RETURN = 15;
-
-function fmt$(n: number): string {
-  return n.toLocaleString("en-US", {
-    style: "currency",
-    currency: "USD",
-    minimumFractionDigits: 0,
-    maximumFractionDigits: 0,
-  });
-}
-
-interface YearData {
-  year: number;
-  fundA: number;
-  fundB: number;
-}
-
-function calculateExpenseRatio(
-  portfolio: number,
-  feeA: number,
-  feeB: number,
-  years: number,
-  annualReturn: number
-) {
-  const r = annualReturn / 100;
-  const fA = feeA / 100;
-  const fB = feeB / 100;
-
-  const yearData: YearData[] = [];
-  let valA = portfolio;
-  let valB = portfolio;
-
-  for (let y = 1; y <= years; y++) {
-    valA = valA * (1 + r - fA);
-    valB = valB * (1 + r - fB);
-    yearData.push({ year: y, fundA: valA, fundB: valB });
-  }
-
-  const diff = valA - valB;
-
-  return {
-    finalA: valA,
-    finalB: valB,
-    difference: diff,
-    yearData,
-  };
-}
-
-const chartConfig = {
-  fundA: {
-    label: "Fund A (lower fee)",
-    color: "hsl(var(--primary))",
-  },
-  fundB: {
-    label: "Fund B (higher fee)",
-    color: "hsl(var(--chart-4))",
-  },
-} satisfies ChartConfig;
+const DEFAULTS = { amount: 100_000, feeA: 0.03, feeB: 1, rate: 7, years: 30 }
 
 export default function ExpenseRatioCalculator() {
-  const [portfolio, setPortfolio] = useState(DEFAULT_PORTFOLIO);
-  const [feeA, setFeeA] = useState(DEFAULT_FEE_A);
-  const [feeB, setFeeB] = useState(DEFAULT_FEE_B);
-  const [years, setYears] = useState(DEFAULT_YEARS);
-  const [annualReturn, setAnnualReturn] = useState(DEFAULT_RETURN);
-
-  const result = useMemo(
-    () => calculateExpenseRatio(portfolio, feeA, feeB, years, annualReturn),
-    [portfolio, feeA, feeB, years, annualReturn]
-  );
-
-  const chartData = useMemo(() => {
-    const data = result.yearData;
-    if (data.length <= 20) return data;
-    const step = Math.ceil(data.length / 20);
-    return data.filter((_, i) => i % step === 0 || i === data.length - 1);
-  }, [result.yearData]);
+  const { values: v, bind, changed, reset } = useInputs(DEFAULTS)
+  const a = growWithFee(v.amount, v.rate, v.feeA, v.years)
+  const b = growWithFee(v.amount, v.rate, v.feeB, v.years)
+  const gap = Math.abs(a[v.years] - b[v.years])
+  const best = Math.max(a[v.years], b[v.years])
+  const low = Math.min(v.feeA, v.feeB)
+  const high = Math.max(v.feeA, v.feeB)
 
   return (
-    <CalculatorShell
-      title="Expense Ratio Impact Calculator"
-      description="A small difference in fees compounds into a massive gap over decades. See what that 1% really costs you."
+    <Calculator
+      title="What do fund fees cost you?"
+      changed={changed}
+      onReset={reset}
+      answer={
+        gap < 1 ? (
+          <Lead>
+            With the same fee, both funds end at <Figure>{money(best)}</Figure>.
+          </Lead>
+        ) : (
+          <>
+            <Lead>
+              Over {plural(v.years, "year")}, the {percent(high, 2)} fund leaves
+              you with about <Figure>{moneyAbout(gap)}</Figure> less.
+            </Lead>
+            <p>
+              That&apos;s {percent((gap / best) * 100)} of what you&apos;d have
+              had in the {percent(low, 2)} fund. In the first year the
+              difference is only {money(Math.abs(a[1] - b[1]))}, which is why
+              it&apos;s easy to miss.
+            </p>
+          </>
+        )
+      }
+      inputs={
+        <Inputs>
+          <NumberField
+            label="Fund A yearly fee"
+            suffix="%"
+            max={3}
+            step={0.01}
+            {...bind("feeA")}
+          />
+          <NumberField
+            label="Fund B yearly fee"
+            suffix="%"
+            max={3}
+            step={0.01}
+            {...bind("feeB")}
+          />
+          <NumberField
+            label="Amount invested"
+            prefix="$"
+            max={5_000_000}
+            slideMax={500_000}
+            step={5_000}
+            {...bind("amount")}
+          />
+          <NumberField
+            label="Time invested"
+            suffix="yrs"
+            min={1}
+            max={50}
+            step={1}
+            {...bind("years")}
+          />
+          <NumberField
+            label="Yearly return before fees"
+            suffix="%"
+            max={15}
+            step={0.5}
+            {...bind("rate")}
+          />
+        </Inputs>
+      }
+      assumptions={
+        <p>
+          Both funds hold the same investments and earn the same return before
+          fees, so the fee is the only difference. No money is added along the
+          way, and taxes are left out. A fund&apos;s fee is listed as its
+          expense ratio.
+        </p>
+      }
+      table={{
+        caption: "Value of each fund by year",
+        columns: ["Year", "Fund A", "Fund B", "Difference"],
+        rows: a.map((x, i) => [
+          i,
+          money(x),
+          money(b[i]),
+          money(Math.abs(x - b[i])),
+        ]),
+      }}
     >
-      <div className="flex flex-col gap-4">
-        <CalculatorField
-          id="er-portfolio"
-          label="Portfolio Value"
-          prefix="$"
-          value={portfolio}
-          onChange={setPortfolio}
-          min={0}
-          max={MAX_PORTFOLIO}
-          step={5000}
-        />
-        <CalculatorField
-          id="er-feeA"
-          label="Fund A Expense Ratio"
-          suffix="%"
-          value={feeA}
-          onChange={setFeeA}
-          min={0}
-          max={3}
-          step={0.01}
-        />
-        <CalculatorField
-          id="er-feeB"
-          label="Fund B Expense Ratio"
-          suffix="%"
-          value={feeB}
-          onChange={setFeeB}
-          min={0}
-          max={3}
-          step={0.01}
-        />
-        <CalculatorField
-          id="er-years"
-          label="Time Horizon"
-          suffix="yrs"
-          value={years}
-          onChange={setYears}
-          min={1}
-          max={MAX_YEARS}
-          step={1}
-        />
-        <CalculatorField
-          id="er-return"
-          label="Expected Annual Return"
-          suffix="%"
-          value={annualReturn}
-          onChange={setAnnualReturn}
-          min={0}
-          max={MAX_RETURN}
-          step={0.5}
-        />
-      </div>
-
-      <StatsGrid cols={3}>
-        <StatCard label="Fund A Final Value" value={fmt$(result.finalA)} highlight />
-        <StatCard label="Fund B Final Value" value={fmt$(result.finalB)} />
-        <StatCard
-          label="Fee Cost Difference"
-          value={fmt$(result.difference)}
-          highlight={result.difference > 0}
-        />
-      </StatsGrid>
-
-      {result.difference > 0 && (
-        <InfoBox type="error">
-          Fund B&apos;s higher fee costs you{" "}
-          <strong className="text-foreground">{fmt$(result.difference)}</strong> over{" "}
-          {years} years. That&apos;s{" "}
-          <strong className="text-foreground">
-            {((result.difference / result.finalA) * 100).toFixed(1)}%
-          </strong>{" "}
-          of your potential portfolio — money that went to fees instead of your future.
-        </InfoBox>
-      )}
-
-      {chartData.length > 1 && (
-        <div>
-          <p className="text-xs text-muted-foreground mb-3">
-            How the gap widens over time
-          </p>
-          <ChartContainer config={chartConfig} className="h-48 w-full">
-            <LineChart data={chartData} margin={{ top: 5, right: 10, left: 10, bottom: 5 }}>
-              <CartesianGrid vertical={false} />
-              <XAxis
-                dataKey="year"
-                tickLine={false}
-                axisLine={false}
-                tickFormatter={(v: number) => `Yr ${v}`}
-              />
-              <YAxis
-                tickLine={false}
-                axisLine={false}
-                tickFormatter={(v: number) => fmt$(v)}
-                width={80}
-              />
-              <ChartTooltip
-                content={
-                  <ChartTooltipContent
-                    formatter={(value) => fmt$(Number(value ?? 0))}
-                  />
-                }
-              />
-              <ChartLegend content={<ChartLegendContent />} />
-              <Line
-                type="monotone"
-                dataKey="fundA"
-                stroke="var(--color-fundA)"
-                strokeWidth={2}
-                dot={false}
-                name="fundA"
-              />
-              <Line
-                type="monotone"
-                dataKey="fundB"
-                stroke="var(--color-fundB)"
-                strokeWidth={2}
-                dot={false}
-                name="fundB"
-              />
-            </LineChart>
-          </ChartContainer>
-        </div>
-      )}
-    </CalculatorShell>
-  );
+      <TimeChart
+        label="Value of each fund over time"
+        pointLabel={(i) => `Year ${i}`}
+        tickLabel={(i) => (i === 0 ? "Now" : `${i}y`)}
+        formatValue={money}
+        shadeBetween="cost"
+        series={[
+          { label: `Fund A, ${percent(v.feeA, 2)}`, tone: "gain", values: a },
+          { label: `Fund B, ${percent(v.feeB, 2)}`, tone: "cost", values: b },
+        ]}
+        extra={(i) => [
+          {
+            label: "Lost to the higher fee",
+            value: money(Math.abs(a[i] - b[i])),
+          },
+        ]}
+      />
+    </Calculator>
+  )
 }
