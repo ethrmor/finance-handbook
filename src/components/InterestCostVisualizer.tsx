@@ -1,172 +1,132 @@
-import { useState, useMemo } from "react";
-import { BarChart, Bar, XAxis, YAxis, CartesianGrid } from "recharts";
-import {
-  CalculatorShell,
-  CalculatorField,
-  StatCard,
-  StatsGrid,
-  InfoBox,
-} from "@/components/ui/calculator-shared";
-import {
-  ChartContainer,
-  ChartTooltip,
-  ChartTooltipContent,
-  ChartLegend,
-  ChartLegendContent,
-  type ChartConfig,
-} from "@/components/ui/chart";
+import { cardMinimum, payOffCard } from "@/lib/finance"
+import { duration, money } from "@/lib/format"
+import { Calculator, Figure, Inputs, Lead } from "./calculator/Calculator"
+import { NumberField } from "./calculator/NumberField"
+import { TimeChart } from "./calculator/TimeChart"
+import { useInputs } from "./calculator/useInputs"
 
-function fmt$(n: number): string {
-  return n.toLocaleString("en-US", {
-    style: "currency",
-    currency: "USD",
-    minimumFractionDigits: 0,
-    maximumFractionDigits: 0,
-  });
-}
-
-function fmtYears(m: number): string {
-  const y = Math.floor(m / 12);
-  const rem = m % 12;
-  if (y === 0) return `${rem} month${rem !== 1 ? "s" : ""}`;
-  if (rem === 0) return `${y} year${y !== 1 ? "s" : ""}`;
-  return `${y}y ${rem}m`;
-}
-
-interface AmortResult {
-  months: number;
-  totalInterest: number;
-  totalPaid: number;
-}
-
-function amortize(balance: number, apr: number, monthlyPayment: number): AmortResult {
-  if (monthlyPayment <= 0 || balance <= 0) {
-    return { months: 0, totalInterest: 0, totalPaid: 0 };
-  }
-  const monthlyRate = apr / 100 / 12;
-  let b = balance;
-  let totalInterest = 0;
-  let months = 0;
-
-  while (b > 0 && months < 600) {
-    months++;
-    const interest = b * monthlyRate;
-    totalInterest += interest;
-    b += interest;
-    const payment = Math.min(monthlyPayment, b);
-    b -= payment;
-    if (b < 0.01) b = 0;
-  }
-
-  return { months, totalInterest, totalPaid: balance + totalInterest };
-}
-
-const DEFAULT_BALANCE = 5000;
-const DEFAULT_APR = 24;
-const DEFAULT_MIN_PCT = 2;
-
-const comparisonConfig = {
-  minimum: { label: "Minimum", color: "#f43f5e" },
-  double: { label: "2× Minimum", color: "#10b981" },
-} satisfies ChartConfig;
+const DEFAULTS = { balance: 5_000, apr: 24, payment: 200 }
 
 export default function InterestCostVisualizer() {
-  const [balance, setBalance] = useState(DEFAULT_BALANCE);
-  const [apr, setApr] = useState(DEFAULT_APR);
-  const [minPct, setMinPct] = useState(DEFAULT_MIN_PCT);
+  const { values: v, bind, changed, reset } = useInputs(DEFAULTS)
+  const minimum = payOffCard(v.balance, v.apr, "minimum")
+  const fixed = payOffCard(v.balance, v.apr, v.payment)
+  const firstMinimum = cardMinimum(v.balance, v.apr)
+  const firstInterest = (v.balance * v.apr) / 1200
+  const saved = minimum.interest - fixed.interest
 
-  const minPayment = Math.max(balance * (minPct / 100), 25);
-  const doubleMinPayment = minPayment * 2;
+  // Sample by quarter so long payoffs stay readable; pad finished runs with zeros.
+  const horizon = Math.max(minimum.months ?? 0, fixed.months ?? 0, 12)
+  const step = horizon > 60 ? 3 : 1
+  const points = Math.ceil(horizon / step) + 1
+  const sample = (run: typeof fixed) =>
+    Array.from({ length: points }, (_, i) =>
+      run.months === null
+        ? v.balance
+        : (run.balances[Math.min(i * step, run.balances.length - 1)] ?? 0)
+    )
+  const perYear = 12 / step
+  const when = (i: number) => (i === 0 ? "Today" : duration(i * step))
 
-  const minResult = useMemo(
-    () => amortize(balance, apr, minPayment),
-    [balance, apr, minPayment]
-  );
-
-  const doubleResult = useMemo(
-    () => amortize(balance, apr, doubleMinPayment),
-    [balance, apr, doubleMinPayment]
-  );
-
-  const interestSaved = minResult.totalInterest - doubleResult.totalInterest;
-  const monthsFaster = minResult.months - doubleResult.months;
-
-  const comparisonData = [
-    { metric: "Interest", minimum: minResult.totalInterest, double: doubleResult.totalInterest },
-    { metric: "Total Paid", minimum: minResult.totalPaid, double: doubleResult.totalPaid },
-  ];
+  const yearly = Array.from(
+    { length: Math.ceil(horizon / 12) + 1 },
+    (_, y) => y
+  )
+  const atMonth = (run: typeof fixed, m: number) =>
+    run.months === null ? v.balance : (run.balances[m] ?? 0)
 
   return (
-    <CalculatorShell
-      title="Interest Cost Visualizer"
-      description="See the true cost of making only minimum payments on a single debt."
+    <Calculator
+      title="What does paying the minimum cost?"
+      changed={changed}
+      onReset={reset}
+      answer={
+        <>
+          <Lead>
+            Paying only the minimum, {money(v.balance)} takes{" "}
+            <Figure>{duration(minimum.months ?? 0)}</Figure> to clear and costs{" "}
+            <Figure>{money(minimum.interest)}</Figure> in interest.
+          </Lead>
+          {fixed.months === null ? (
+            <p>
+              A flat {money(v.payment)} a month won&apos;t clear it. Interest
+              alone starts at {money(firstInterest)} a month, so you&apos;d need
+              to pay more than that.
+            </p>
+          ) : (
+            <p>
+              Paying a flat {money(v.payment)} a month clears it in{" "}
+              {duration(fixed.months)} for {money(fixed.interest)} in interest
+              {saved >= 1 ? `, saving you ${money(saved)}` : ""}. The minimum
+              starts at {money(firstMinimum)} and shrinks as you pay, which is
+              what drags it out.
+            </p>
+          )}
+        </>
+      }
+      inputs={
+        <Inputs>
+          <NumberField
+            label="Card balance"
+            prefix="$"
+            min={100}
+            max={100_000}
+            slideMax={25_000}
+            step={100}
+            {...bind("balance")}
+          />
+          <NumberField
+            label="Interest rate (APR)"
+            suffix="%"
+            max={40}
+            step={0.5}
+            {...bind("apr")}
+          />
+          <NumberField
+            label="Flat monthly payment"
+            prefix="$"
+            min={10}
+            max={20_000}
+            slideMax={1_000}
+            step={5}
+            {...bind("payment")}
+          />
+        </Inputs>
+      }
+      assumptions={
+        <p>
+          The minimum is 1% of the balance plus that month&apos;s interest, or
+          $25, whichever is higher. That&apos;s a common formula, but yours may
+          differ; it&apos;s printed on your statement. No new purchases, no late
+          fees, and the rate stays the same.
+        </p>
+      }
+      table={{
+        caption: "Balance left by year",
+        columns: ["Year", "Minimum only", "Flat payment"],
+        rows: yearly.map((y) => [
+          y,
+          money(atMonth(minimum, y * 12)),
+          money(atMonth(fixed, y * 12)),
+        ]),
+      }}
     >
-      <CalculatorField
-        id="icv-balance"
-        label="Balance"
-        value={balance}
-        onChange={setBalance}
-        min={100}
-        max={100000}
-        step={500}
-        prefix="$"
+      <TimeChart
+        label="Balance left over time"
+        rest={Math.round((fixed.months ?? horizon / 2) / step)}
+        pointLabel={when}
+        tickLabel={(i) => (i === 0 ? "Now" : `${i / perYear}y`)}
+        tickSteps={[1, 2, 5, 10, 20].map((y) => y * perYear)}
+        formatValue={money}
+        series={[
+          { label: "Minimum only", tone: "cost", values: sample(minimum) },
+          {
+            label: `${money(v.payment)} a month`,
+            tone: "gain",
+            values: sample(fixed),
+          },
+        ]}
       />
-
-      <CalculatorField
-        id="icv-apr"
-        label="APR"
-        value={apr}
-        onChange={setApr}
-        min={0.5}
-        max={40}
-        step={0.5}
-        suffix="%"
-      />
-
-      <CalculatorField
-        id="icv-minpct"
-        label="Minimum Payment %"
-        value={minPct}
-        onChange={setMinPct}
-        min={1}
-        max={5}
-        step={0.5}
-        suffix="%"
-      />
-
-      <StatsGrid cols={3}>
-        <StatCard label="Time to Pay Off" value={fmtYears(minResult.months)} />
-        <StatCard label="Total Interest" value={fmt$(minResult.totalInterest)} highlight />
-        <StatCard label="Total Paid" value={fmt$(minResult.totalPaid)} />
-      </StatsGrid>
-
-      {balance > 0 && (
-        <ChartContainer config={comparisonConfig} className="aspect-video max-h-[220px]">
-          <BarChart data={comparisonData} layout="vertical">
-            <CartesianGrid horizontal={false} />
-            <XAxis type="number" tickFormatter={(v: number) => fmt$(v)} />
-            <YAxis type="category" dataKey="metric" width={80} tick={{ fontSize: 12 }} />
-            <ChartTooltip content={<ChartTooltipContent />} />
-            <ChartLegend content={<ChartLegendContent />} />
-            <Bar dataKey="minimum" fill="var(--color-minimum)" radius={4} />
-            <Bar dataKey="double" fill="var(--color-double)" radius={4} />
-          </BarChart>
-        </ChartContainer>
-      )}
-
-      {interestSaved > 0 && (
-        <InfoBox type="default">
-          Doubling your payment saves you{" "}
-          <strong className="text-primary">{fmt$(interestSaved)} in interest</strong>
-          {monthsFaster > 0 && (
-            <>
-              {" "}and gets you debt-free{" "}
-              <strong className="text-primary">{fmtYears(monthsFaster)} faster</strong>
-            </>
-          )}. Minimum payments are designed to keep you paying for years — even a modest increase
-          makes a dramatic difference.
-        </InfoBox>
-      )}
-    </CalculatorShell>
-  );
+    </Calculator>
+  )
 }

@@ -63,7 +63,7 @@ const nextTopic = getNextTopic("/topics/debt-management")
       </p>
 
       <div class="mt-6">
-        <DebtPayoffCalculator client:load />
+        <DebtPayoffCalculator client:visible />
       </div>
 
       <h3 class="font-heading text-lg font-medium mt-8 mb-3">The Debt Snowball Method</h3>
@@ -83,7 +83,7 @@ const nextTopic = getNextTopic("/topics/debt-management")
       </p>
 
       <div class="mt-6">
-        <InterestCostVisualizer client:load />
+        <InterestCostVisualizer client:visible />
       </div>
 
       <h3 class="font-heading text-lg font-medium mt-8 mb-3">When to Consider Consolidation</h3>
@@ -104,7 +104,7 @@ const nextTopic = getNextTopic("/topics/debt-management")
     <section class="mt-12">
       <h2 class="font-heading text-2xl font-semibold mb-4">Common Mistakes</h2>
       <ul class="list-disc pl-5 space-y-2 text-base text-foreground leading-relaxed">
-        <li><strong>Paying only the minimum.</strong> Credit card companies set minimums low to maximize the interest you pay over time. On a $5,000 balance at 24% APR, minimums alone could take over two decades to clear.</li>
+        <li><strong>Paying only the minimum.</strong> Credit card companies set minimums low to maximize the interest you pay over time. On a $5,000 balance at 24% APR, minimums alone can take nearly two decades to clear.</li>
         <li><strong>Ignoring the interest rate.</strong> Not all debt is equal. A 5% student loan and a 25% credit card balance shouldn't get the same attention. Prioritize the expensive debt.</li>
         <li><strong>Consolidating without changing habits.</strong> Moving debt around doesn't eliminate it. If the spending patterns that created the debt continue, consolidation just buys you a few months before you're deeper in the hole.</li>
         <li><strong>Borrowing from retirement accounts.</strong> A 401(k) loan might seem like borrowing from yourself, but you lose investment growth, and if you leave your job, the loan may be due immediately or treated as a taxable distribution with penalties.</li>
