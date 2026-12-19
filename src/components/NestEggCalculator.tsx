@@ -1,246 +1,139 @@
-"use client";
+import { growSavings, monthlyNeeded } from "@/lib/finance"
+import { money, moneyAbout, percent, plural } from "@/lib/format"
+import { Calculator, Figure, Inputs, Lead } from "./calculator/Calculator"
+import { NumberField } from "./calculator/NumberField"
+import { TimeChart } from "./calculator/TimeChart"
+import { useInputs } from "./calculator/useInputs"
 
-import { useState, useMemo } from "react";
-import {
-  CalculatorField,
-  StatCard,
-  StatsGrid,
-  InfoBox,
-  CalculatorShell,
-} from "@/components/ui/calculator-shared";
-import {
-  ChartContainer,
-  ChartTooltip,
-  ChartTooltipContent,
-  ChartLegend,
-  ChartLegendContent,
-} from "@/components/ui/chart";
-import type { ChartConfig } from "@/components/ui/chart";
-import {
-  AreaChart,
-  Area,
-  XAxis,
-  YAxis,
-  CartesianGrid,
-} from "recharts";
-
-function fmt$(n: number): string {
-  return n.toLocaleString("en-US", {
-    style: "currency",
-    currency: "USD",
-    minimumFractionDigits: 0,
-    maximumFractionDigits: 0,
-  });
+const DEFAULTS = {
+  saved: 25_000,
+  monthly: 500,
+  years: 30,
+  rate: 5,
+  spending: 40_000,
 }
-
-interface NestEggResult {
-  projectedTotal: number;
-  totalContributions: number;
-  interestEarned: number;
-  monthlyIncome: number;
-  contributionPct: number;
-  interestPct: number;
-}
-
-interface YearPoint {
-  year: number;
-  contributions: number;
-  interest: number;
-  total: number;
-}
-
-function calculateNestEgg(
-  currentSavings: number,
-  monthlyContribution: number,
-  years: number,
-  returnRate: number
-): NestEggResult & { yearPoints: YearPoint[] } {
-  const r = returnRate;
-  const n = years;
-
-  const fvCurrent = currentSavings * Math.pow(1 + r, n);
-
-  const monthlyRate = r / 12;
-  const totalMonths = n * 12;
-  const fvContributions = monthlyRate > 0
-    ? monthlyContribution * (Math.pow(1 + monthlyRate, totalMonths) - 1) / monthlyRate
-    : monthlyContribution * totalMonths;
-
-  const projectedTotal = fvCurrent + fvContributions;
-  const totalContributions = currentSavings + monthlyContribution * 12 * n;
-  const interestEarned = projectedTotal - totalContributions;
-  const monthlyIncome = projectedTotal * 0.04 / 12;
-
-  const contributionPct = projectedTotal > 0 ? (totalContributions / projectedTotal) * 100 : 0;
-  const interestPct = projectedTotal > 0 ? (interestEarned / projectedTotal) * 100 : 0;
-
-  const yearPoints: YearPoint[] = [];
-  let runningTotal = currentSavings;
-  let runningContributions = currentSavings;
-
-  for (let y = 1; y <= n; y++) {
-    runningTotal = runningTotal * (1 + r) + monthlyContribution * 12;
-    runningContributions += monthlyContribution * 12;
-    const interest = runningTotal - runningContributions;
-    yearPoints.push({
-      year: y,
-      contributions: runningContributions,
-      interest: Math.max(interest, 0),
-      total: runningTotal,
-    });
-  }
-
-  return {
-    projectedTotal,
-    totalContributions,
-    interestEarned,
-    monthlyIncome,
-    contributionPct,
-    interestPct,
-    yearPoints,
-  };
-}
-
-const chartConfig = {
-  contributions: {
-    label: "Contributions",
-    color: "hsl(var(--chart-1))",
-  },
-  interest: {
-    label: "Interest earned",
-    color: "hsl(var(--chart-4))",
-  },
-} satisfies ChartConfig;
 
 export default function NestEggCalculator() {
-  const [currentSavings, setCurrentSavings] = useState(25_000);
-  const [monthlyContribution, setMonthlyContribution] = useState(500);
-  const [years, setYears] = useState(30);
-  const [returnRate, setReturnRate] = useState(0.07);
-
-  const result = useMemo(
-    () => calculateNestEgg(currentSavings, monthlyContribution, years, returnRate),
-    [currentSavings, monthlyContribution, years, returnRate]
-  );
-
-  const chartData = useMemo(() => {
-    const data = result.yearPoints;
-    if (data.length <= 20) return data;
-    const step = Math.ceil(data.length / 20);
-    return data.filter((_, i) => i % step === 0 || i === data.length - 1);
-  }, [result.yearPoints]);
+  const { values: v, bind, changed, reset } = useInputs(DEFAULTS)
+  const rows = growSavings(v.saved, v.monthly, v.rate, v.years)
+  const end = rows[rows.length - 1]
+  const goal = v.spending * 25
+  const short = goal - end.balance
+  const needed = monthlyNeeded(goal, v.saved, v.rate, v.years * 12)
 
   return (
-    <CalculatorShell
-      title="Nest Egg Calculator"
-      description="Project your retirement savings based on current balance, monthly contributions, and expected returns."
-    >
-      <div className="flex flex-col gap-4">
-        <CalculatorField
-          id="nest-current"
-          label="Current Savings"
-          prefix="$"
-          value={currentSavings}
-          onChange={setCurrentSavings}
-          min={0}
-          max={1_000_000}
-          step={5000}
-        />
-        <CalculatorField
-          id="nest-monthly"
-          label="Monthly Contribution"
-          prefix="$"
-          value={monthlyContribution}
-          onChange={setMonthlyContribution}
-          min={0}
-          max={5000}
-          step={50}
-        />
-        <CalculatorField
-          id="nest-years"
-          label="Years to Retirement"
-          value={years}
-          onChange={setYears}
-          min={1}
-          max={45}
-          step={1}
-        />
-        <CalculatorField
-          id="nest-return"
-          label="Expected Annual Return"
-          suffix="%"
-          value={returnRate * 100}
-          onChange={(v: number) => setReturnRate(v / 100)}
-          min={0}
-          max={15}
-          step={0.5}
-        />
-      </div>
-
-      <StatsGrid cols={4}>
-        <StatCard label="Projected Total" value={fmt$(result.projectedTotal)} highlight />
-        <StatCard label="Total Contributions" value={fmt$(result.totalContributions)} />
-        <StatCard label="Interest Earned" value={fmt$(result.interestEarned)} />
-        <StatCard label="Est. Monthly Income" value={fmt$(result.monthlyIncome)} />
-      </StatsGrid>
-
-      {chartData.length > 1 && (
-        <div>
-          <p className="text-xs text-muted-foreground mb-3">
-            Nest egg accumulation over time
+    <Calculator
+      title="Are you saving enough to retire?"
+      changed={changed}
+      onReset={reset}
+      answer={
+        <>
+          <Lead>
+            You&apos;re on track for about{" "}
+            <Figure>{moneyAbout(end.balance)}</Figure>, enough to spend{" "}
+            <Figure>{money((end.balance * 0.04) / 12)}</Figure> a month.
+          </Lead>
+          <p>
+            {goal === 0
+              ? "Enter what you'd like to spend each year to get a target."
+              : short > 0
+                ? `Spending ${money(v.spending)} a year takes about ${money(goal)}. To get there in ${plural(v.years, "year")}, you'd save about ${money(Math.ceil(needed / 10) * 10)} a month instead of ${money(v.monthly)}.`
+                : `Spending ${money(v.spending)} a year takes about ${money(goal)}, so this plan covers it with about ${moneyAbout(-short)} to spare.`}
           </p>
-          <ChartContainer config={chartConfig} className="h-52 w-full">
-            <AreaChart data={chartData} margin={{ top: 5, right: 10, left: 10, bottom: 5 }}>
-              <CartesianGrid vertical={false} />
-              <XAxis
-                dataKey="year"
-                tickLine={false}
-                axisLine={false}
-                tickFormatter={(v: number) => `Yr ${v}`}
-              />
-              <YAxis
-                tickLine={false}
-                axisLine={false}
-                tickFormatter={(v: number) => fmt$(v)}
-                width={80}
-              />
-              <ChartTooltip
-                content={
-                  <ChartTooltipContent
-                    formatter={(value) => fmt$(Number(value ?? 0))}
-                  />
-                }
-              />
-              <ChartLegend content={<ChartLegendContent />} />
-              <Area
-                type="monotone"
-                dataKey="contributions"
-                stroke="var(--color-contributions)"
-                fill="var(--color-contributions)"
-                fillOpacity={0.4}
-                stackId="1"
-                name="contributions"
-              />
-              <Area
-                type="monotone"
-                dataKey="interest"
-                stroke="var(--color-interest)"
-                fill="var(--color-interest)"
-                fillOpacity={0.4}
-                stackId="1"
-                name="interest"
-              />
-            </AreaChart>
-          </ChartContainer>
-        </div>
-      )}
-
-      <InfoBox type="default">
-        Your estimated monthly retirement income of{" "}
-        <strong className="text-foreground">{fmt$(result.monthlyIncome)}</strong> is based on the 4% safe withdrawal
-        rule. This assumes a 30-year retirement with a balanced portfolio. For longer retirements or more
-        conservative planning, use a 3–3.5% rate instead.
-      </InfoBox>
-    </CalculatorShell>
-  );
+        </>
+      }
+      inputs={
+        <Inputs>
+          <NumberField
+            label="Saved so far"
+            prefix="$"
+            max={10_000_000}
+            slideMax={500_000}
+            step={5_000}
+            {...bind("saved")}
+          />
+          <NumberField
+            label="Added each month"
+            prefix="$"
+            max={20_000}
+            slideMax={4_000}
+            step={50}
+            {...bind("monthly")}
+          />
+          <NumberField
+            label="Until you retire"
+            suffix="yrs"
+            min={1}
+            max={50}
+            step={1}
+            {...bind("years")}
+          />
+          <NumberField
+            label="Return after inflation"
+            suffix="%"
+            max={12}
+            step={0.5}
+            {...bind("rate")}
+          />
+          <NumberField
+            label="Yearly spending from savings"
+            prefix="$"
+            max={1_000_000}
+            slideMax={150_000}
+            step={1_000}
+            hint="Leave out what Social Security or a pension will cover."
+            {...bind("spending")}
+          />
+        </Inputs>
+      }
+      assumptions={
+        <>
+          <p>
+            Everything is in today&apos;s dollars. A mix of stocks and bonds has
+            returned roughly {percent(5)} a year after inflation, and this
+            assumes you raise your deposits as prices rise.
+          </p>
+          <p>
+            The target is 25 times your yearly spending, which is the 4% rule
+            turned around. Include any employer match in what you add each
+            month. Taxes on withdrawals are left out.
+          </p>
+        </>
+      }
+      table={{
+        caption: "Savings by year, in today's dollars",
+        columns: ["Year", "You put in", "Growth", "Total"],
+        rows: rows.map((r) => [
+          r.year,
+          money(r.contributed),
+          money(r.growth),
+          money(r.balance),
+        ]),
+      }}
+    >
+      <TimeChart
+        label="Retirement savings over time"
+        stacked
+        pointLabel={(i) => `Year ${i}`}
+        tickLabel={(i) => (i === 0 ? "Now" : `${i}y`)}
+        formatValue={money}
+        target={goal > 0 ? { value: goal, label: "Your target" } : undefined}
+        series={[
+          {
+            label: "You put in",
+            tone: "in",
+            area: true,
+            values: rows.map((r) => r.contributed),
+          },
+          {
+            label: "Growth",
+            tone: "gain",
+            area: true,
+            values: rows.map((r) => r.growth),
+          },
+        ]}
+        extra={(i) => [{ label: "Total", value: money(rows[i].balance) }]}
+      />
+    </Calculator>
+  )
 }

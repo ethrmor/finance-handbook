@@ -1,115 +1,119 @@
-import { useState, useMemo } from "react";
-import { PieChart, Pie, Cell } from "recharts";
-import {
-  CalculatorField,
-  StatCard,
-  StatsGrid,
-  InfoBox,
-  CalculatorShell,
-} from "@/components/ui/calculator-shared";
-import {
-  ChartContainer,
-  ChartTooltip,
-  ChartTooltipContent,
-  ChartLegend,
-  ChartLegendContent,
-  type ChartConfig,
-} from "@/components/ui/chart";
+import { drawDown, ROUGH_START } from "@/lib/finance"
+import { money, moneyAbout, percent, plural } from "@/lib/format"
+import { Calculator, Figure, Inputs, Lead } from "./calculator/Calculator"
+import { NumberField } from "./calculator/NumberField"
+import { TimeChart } from "./calculator/TimeChart"
+import { useInputs } from "./calculator/useInputs"
 
-function fmt$(n: number): string {
-  return n.toLocaleString("en-US", {
-    style: "currency",
-    currency: "USD",
-    minimumFractionDigits: 0,
-    maximumFractionDigits: 0,
-  });
-}
-
-interface WithdrawalResult {
-  annualWithdrawal: number;
-  monthlyWithdrawal: number;
-  remainingAnnual: number;
-  withdrawalPct: number;
-}
-
-function calculateWithdrawal(nestEgg: number): WithdrawalResult {
-  const annualWithdrawal = nestEgg * 0.04;
-  const monthlyWithdrawal = annualWithdrawal / 12;
-  const remainingAnnual = nestEgg - annualWithdrawal;
-  const withdrawalPct = 4;
-  return { annualWithdrawal, monthlyWithdrawal, remainingAnnual, withdrawalPct };
-}
-
-const chartConfig = {
-  withdrawal: { label: "Withdrawal", color: "#10b981" },
-  remaining: { label: "Remaining", color: "#94a3b8" },
-} satisfies ChartConfig;
+const DEFAULTS = { savings: 1_000_000, spend: 4, years: 30, rate: 4 }
 
 export default function FourPercentRuleVisualizer() {
-  const [nestEgg, setNestEgg] = useState(1_000_000);
-
-  const result = useMemo(() => calculateWithdrawal(nestEgg), [nestEgg]);
-
-  const chartData = [
-    { name: "Withdrawal", value: result.annualWithdrawal, fill: "var(--color-withdrawal)" },
-    { name: "Remaining", value: result.remainingAnnual, fill: "var(--color-remaining)" },
-  ];
+  const { values: v, bind, changed, reset } = useInputs(DEFAULTS)
+  const steady = drawDown(v.savings, v.spend, v.years, v.rate)
+  const rough = drawDown(v.savings, v.spend, v.years, v.rate, ROUGH_START)
+  const left = (balances: number[]) => balances[balances.length - 1]
+  const outcome =
+    steady.ranOutIn !== null
+      ? `Even with steady returns, the money runs short in year ${steady.ranOutIn}. If markets fall in your first two years, that comes in year ${rough.ranOutIn}.`
+      : rough.ranOutIn !== null
+        ? `With steady returns the money lasts all ${plural(v.years, "year")}. If markets fall in your first two years, it runs short in year ${rough.ranOutIn}.`
+        : `The money lasts all ${plural(v.years, "year")} either way. With steady returns you'd have about ${moneyAbout(left(steady.balances))} left. If markets fall in your first two years, about ${moneyAbout(left(rough.balances))}.`
 
   return (
-    <CalculatorShell
-      title="4% Rule Visualizer"
-      description="Enter your nest egg to see the safe annual and monthly withdrawal amounts based on the 4% rule."
+    <Calculator
+      title="How long will your savings last?"
+      changed={changed}
+      onReset={reset}
+      answer={
+        v.savings === 0 ? (
+          <Lead>Enter your savings to see how long they last.</Lead>
+        ) : (
+          <>
+            <Lead>
+              Taking {percent(v.spend, v.spend % 1 ? 1 : 0)} of{" "}
+              {money(v.savings)} gives you{" "}
+              <Figure>{money(steady.spending / 12)}</Figure> a month, rising
+              with inflation.
+            </Lead>
+            <p>
+              {outcome} Early losses hurt most because you&apos;re selling while
+              prices are down.
+            </p>
+          </>
+        )
+      }
+      inputs={
+        <Inputs>
+          <NumberField
+            label="Savings at retirement"
+            prefix="$"
+            max={20_000_000}
+            slideMax={3_000_000}
+            step={25_000}
+            {...bind("savings")}
+          />
+          <NumberField
+            label="Taken in the first year"
+            suffix="%"
+            min={1}
+            max={12}
+            slideMax={8}
+            step={0.1}
+            {...bind("spend")}
+          />
+          <NumberField
+            label="Years in retirement"
+            suffix="yrs"
+            min={5}
+            max={50}
+            step={1}
+            {...bind("years")}
+          />
+          <NumberField
+            label="Return after inflation"
+            suffix="%"
+            max={10}
+            step={0.5}
+            {...bind("rate")}
+          />
+        </Inputs>
+      }
+      assumptions={
+        <>
+          <p>
+            You take a share of your savings in year one, then the same buying
+            power every year after. Balances are in today&apos;s dollars.
+          </p>
+          <p>
+            The rough start loses 15% and then 10% after inflation, followed by
+            the return you set. It&apos;s an illustration, not a forecast or a
+            worst case. The 4% rule came from testing real market history over
+            30-year retirements, so plan lower, around 3 to 3.5%, if yours could
+            run longer.
+          </p>
+        </>
+      }
+      table={{
+        caption: "Savings left at the end of each year, in today's dollars",
+        columns: ["Year", "Steady returns", "Rough start"],
+        rows: steady.balances.map((b, i) => [
+          i,
+          money(b),
+          money(rough.balances[i]),
+        ]),
+      }}
     >
-      <CalculatorField
-        id="fourpct-nestegg"
-        label="Nest Egg Amount"
-        value={nestEgg}
-        onChange={setNestEgg}
-        min={0}
-        max={10_000_000}
-        step={10_000}
-        prefix="$"
+      <TimeChart
+        label="Savings left through retirement"
+        pointLabel={(i) => `Year ${i}`}
+        tickLabel={(i) => (i === 0 ? "Retire" : `${i}y`)}
+        tickSteps={[5, 10, 20]}
+        formatValue={money}
+        series={[
+          { label: "Steady returns", tone: "gain", values: steady.balances },
+          { label: "Rough start", tone: "cost", values: rough.balances },
+        ]}
       />
-
-      <StatsGrid cols={3}>
-        <StatCard label="Safe Annual Withdrawal" value={fmt$(result.annualWithdrawal)} highlight />
-        <StatCard label="Safe Monthly Withdrawal" value={fmt$(result.monthlyWithdrawal)} />
-        <StatCard label="Remaining After Year 1" value={fmt$(result.remainingAnnual)} />
-      </StatsGrid>
-
-      {nestEgg > 0 && (
-        <ChartContainer config={chartConfig} className="mx-auto aspect-square max-w-[280px]">
-          <PieChart>
-            <ChartTooltip
-              content={<ChartTooltipContent formatter={(value) => fmt$(Number(value))} nameKey="name" />}
-            />
-            <Pie
-              data={chartData}
-              dataKey="value"
-              nameKey="name"
-              cx="50%"
-              cy="50%"
-              innerRadius={40}
-              outerRadius={80}
-              strokeWidth={2}
-            >
-              {chartData.map((entry, index) => (
-                <Cell key={index} fill={entry.fill} />
-              ))}
-            </Pie>
-            <ChartLegend content={<ChartLegendContent />} />
-          </PieChart>
-        </ChartContainer>
-      )}
-
-      <InfoBox>
-        The 4% rule suggests withdrawing{" "}
-        <strong className="text-foreground">{fmt$(result.annualWithdrawal)}/year</strong> ({" "}
-        {fmt$(result.monthlyWithdrawal)}/month) from a{" "}
-        <strong className="text-foreground">{fmt$(nestEgg)}</strong> portfolio with a high probability of
-        sustaining over 30 years. For longer retirements or conservative planning, consider 3–3.5% (
-        {fmt$(nestEgg * 0.03)}/yr–{fmt$(nestEgg * 0.035)}/yr).
-      </InfoBox>
-    </CalculatorShell>
-  );
+    </Calculator>
+  )
 }
