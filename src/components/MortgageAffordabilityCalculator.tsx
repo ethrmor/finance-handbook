@@ -1,230 +1,177 @@
-import { useState, useMemo } from "react";
-import {
-  CalculatorField,
-  StatCard,
-  StatsGrid,
-  InfoBox,
-  CalculatorShell,
-} from "@/components/ui/calculator-shared";
-import {
-  ChartContainer,
-  ChartTooltip,
-  ChartTooltipContent,
-} from "@/components/ui/chart";
-import type { ChartConfig } from "@/components/ui/chart";
-import {
-  BarChart,
-  Bar,
-  XAxis,
-  YAxis,
-  CartesianGrid,
-  ReferenceLine,
-} from "recharts";
+import { affordability, PMI_RATE } from "@/lib/finance"
+import { money, moneyAbout, percent } from "@/lib/format"
+import { SplitBar, Swatch } from "./calculator/bars"
+import { Calculator, Figure, Inputs, Lead } from "./calculator/Calculator"
+import { Choice } from "./calculator/Choice"
+import { NumberField } from "./calculator/NumberField"
+import type { Tone } from "./calculator/theme"
+import { useInputs } from "./calculator/useInputs"
 
-function fmt$(n: number): string {
-  return n.toLocaleString("en-US", {
-    style: "currency",
-    currency: "USD",
-    minimumFractionDigits: 0,
-    maximumFractionDigits: 0,
-  });
+const DEFAULTS = {
+  income: 90_000,
+  debts: 500,
+  down: 60_000,
+  ratePct: 6.5,
+  term: "30" as "15" | "30",
+  taxPct: 1.2,
+  insurancePct: 0.4,
 }
-
-function fmtPct(n: number): string {
-  return (n * 100).toFixed(1) + "%";
-}
-
-const ratioChartConfig = {
-  ratio: { label: "Ratio", color: "hsl(var(--primary))" },
-} satisfies ChartConfig;
-
-const pitiChartConfig = {
-  amount: { label: "Amount", color: "hsl(var(--primary))" },
-} satisfies ChartConfig;
 
 export default function MortgageAffordabilityCalculator() {
-  const [grossAnnualIncome, setGrossAnnualIncome] = useState(80_000);
-  const [monthlyDebts, setMonthlyDebts] = useState(500);
-  const [downPayment, setDownPayment] = useState(60_000);
-  const [interestRate, setInterestRate] = useState(6.5);
-  const [loanTerm, setLoanTerm] = useState(30);
-
-  const result = useMemo(() => {
-    const monthlyGross = grossAnnualIncome / 12;
-
-    // Front-end limit: housing costs ≤ 28% of gross monthly income
-    const maxHousingFront = monthlyGross * 0.28;
-    // Back-end limit: total debt ≤ 36% of gross monthly income
-    const maxHousingBack = monthlyGross * 0.36 - monthlyDebts;
-
-    const maxPITI = Math.max(0, Math.min(maxHousingFront, maxHousingBack));
-
-    // Estimate TI (property tax + insurance) as ~1.6% of home price / 12
-    // We iterate: assume TI ≈ 25% of PITI initially
-    const estimatedTI = maxPITI * 0.25;
-    const maxPI = Math.max(0, maxPITI - estimatedTI);
-
-    // Calculate max loan from max monthly P&I
-    const monthlyRate = interestRate / 100 / 12;
-    const totalMonths = loanTerm * 12;
-
-    let maxLoan = 0;
-    if (monthlyRate > 0 && totalMonths > 0 && maxPI > 0) {
-      maxLoan =
-        (maxPI * (Math.pow(1 + monthlyRate, totalMonths) - 1)) /
-        (monthlyRate * Math.pow(1 + monthlyRate, totalMonths));
-    } else if (maxPI > 0) {
-      maxLoan = maxPI * totalMonths;
-    }
-
-    const maxHomePrice = maxLoan + downPayment;
-
-    // Recalculate actual PITI based on max home price
-    const actualLoan = Math.max(0, maxHomePrice - downPayment);
-    let actualPI = 0;
-    if (monthlyRate > 0 && totalMonths > 0 && actualLoan > 0) {
-      actualPI =
-        (actualLoan * monthlyRate * Math.pow(1 + monthlyRate, totalMonths)) /
-        (Math.pow(1 + monthlyRate, totalMonths) - 1);
-    }
-
-    const propertyTaxMonthly = maxHomePrice * 0.012 / 12;
-    const insuranceMonthly = maxHomePrice * 0.004 / 12;
-    const actualPITI = actualPI + propertyTaxMonthly + insuranceMonthly;
-
-    const frontEndRatio = monthlyGross > 0 ? actualPITI / monthlyGross : 0;
-    const backEndRatio =
-      monthlyGross > 0 ? (actualPITI + monthlyDebts) / monthlyGross : 0;
-
-    return {
-      maxHomePrice,
-      monthlyPITI: actualPITI,
-      frontEndRatio,
-      backEndRatio,
-      actualPI,
-      propertyTaxMonthly,
-      insuranceMonthly,
-    };
-  }, [grossAnnualIncome, monthlyDebts, downPayment, interestRate, loanTerm]);
-
-  const ratioData = [
-    { name: "Front-End", ratio: +(result.frontEndRatio * 100).toFixed(1) },
-    { name: "Back-End", ratio: +(result.backEndRatio * 100).toFixed(1) },
-  ];
-
-  const pitiData = [
-    { name: "P&I", amount: Math.round(result.actualPI) },
-    { name: "Tax", amount: Math.round(result.propertyTaxMonthly) },
-    { name: "Insurance", amount: Math.round(result.insuranceMonthly) },
-  ];
+  const { values: v, bind, changed, reset } = useInputs(DEFAULTS)
+  const r = affordability({ ...v, term: Number(v.term) })
+  const { limit, comfortable } = r
+  const tight = limit.price > 0 && limit.price - comfortable.price < 1_000
+  const parts: { label: string; value: number; tone: Tone }[] = [
+    { label: "Loan payment", value: limit.loan, tone: "in" },
+    {
+      label: "Property tax and home insurance",
+      value: limit.tax + limit.insurance,
+      tone: "cost",
+    },
+    { label: "Mortgage insurance", value: limit.pmi, tone: "quiet" },
+  ]
+  const nothing = limit.total < 1
 
   return (
-    <CalculatorShell
-      title="Mortgage Affordability Calculator"
-      description="Estimate how much home you can afford based on your income and debts."
+    <Calculator
+      title="How much house can you afford?"
+      changed={changed}
+      onReset={reset}
+      answer={
+        nothing ? (
+          <>
+            <Lead>
+              These numbers don&apos;t leave room for a house payment yet.
+            </Lead>
+            <p>
+              Lenders want all your debt payments together to stay under 36% of
+              your pay. Paying down what you owe would open up room.
+            </p>
+          </>
+        ) : (
+          <>
+            <Lead>
+              Lenders&apos; usual limits put your ceiling around{" "}
+              <Figure>{moneyAbout(limit.price)}</Figure>.
+              {!tight && (
+                <>
+                  {" "}
+                  Closer to <Figure>
+                    {moneyAbout(comfortable.price)}
+                  </Figure>{" "}
+                  would be easier to live with.
+                </>
+              )}
+            </Lead>
+            <p>
+              {r.debtIsBinding
+                ? `Your ${money(v.debts)} in other debt payments is what sets the limit. Every $100 a month you pay off lets you borrow more.`
+                : "Your income sets the limit here, not your other debts."}
+              {!tight &&
+                ` The lower figure keeps housing to 25% of your pay, or ${money(comfortable.total)} a month.`}
+            </p>
+          </>
+        )
+      }
+      inputs={
+        <Inputs>
+          <NumberField
+            label="Yearly household pay"
+            prefix="$"
+            max={10_000_000}
+            slideMax={400_000}
+            step={5_000}
+            hint="Before tax."
+            {...bind("income")}
+          />
+          <NumberField
+            label="Monthly debt payments"
+            prefix="$"
+            max={50_000}
+            slideMax={4_000}
+            step={50}
+            hint="Cars, student loans, card minimums."
+            {...bind("debts")}
+          />
+          <NumberField
+            label="Down payment"
+            prefix="$"
+            max={10_000_000}
+            slideMax={300_000}
+            step={5_000}
+            {...bind("down")}
+          />
+          <NumberField
+            label="Mortgage rate"
+            suffix="%"
+            max={15}
+            step={0.1}
+            {...bind("ratePct")}
+          />
+          <NumberField
+            label="Property tax per year"
+            suffix="%"
+            max={5}
+            step={0.1}
+            {...bind("taxPct")}
+          />
+          <NumberField
+            label="Home insurance per year"
+            suffix="%"
+            max={5}
+            step={0.1}
+            {...bind("insurancePct")}
+          />
+          <Choice
+            label="Loan length"
+            options={[
+              { value: "30", label: "30 years" },
+              { value: "15", label: "15 years" },
+            ]}
+            {...bind("term")}
+          />
+        </Inputs>
+      }
+      assumptions={
+        <p>
+          The ceiling uses a common guideline: housing under 28% of your pay
+          before tax, and all debt payments under 36%. Some lenders go higher.
+          With less than 20% down, mortgage insurance adds about{" "}
+          {percent(PMI_RATE, 1)} of the loan per year. HOA dues, upkeep and
+          closing costs aren&apos;t included, so leave room for them.
+        </p>
+      }
     >
-      <div className="space-y-3">
-        <CalculatorField
-          id="ma-income"
-          label="Gross Annual Income"
-          value={grossAnnualIncome}
-          onChange={setGrossAnnualIncome}
-          min={0}
-          max={1_000_000}
-          step={5_000}
-          prefix="$"
-        />
-        <CalculatorField
-          id="ma-debts"
-          label="Monthly Non-Housing Debts"
-          value={monthlyDebts}
-          onChange={setMonthlyDebts}
-          min={0}
-          max={5_000}
-          step={50}
-          prefix="$"
-          slider={false}
-        />
-        <CalculatorField
-          id="ma-down"
-          label="Down Payment"
-          value={downPayment}
-          onChange={setDownPayment}
-          min={0}
-          max={500_000}
-          step={5_000}
-          prefix="$"
-        />
-        <CalculatorField
-          id="ma-rate"
-          label="Interest Rate"
-          value={interestRate}
-          onChange={setInterestRate}
-          min={0}
-          max={15}
-          step={0.1}
-          suffix="%"
-        />
-        <CalculatorField
-          id="ma-term"
-          label="Loan Term"
-          value={loanTerm}
-          onChange={setLoanTerm}
-          min={5}
-          max={30}
-          step={5}
-          suffix="yrs"
-        />
-      </div>
-
-      <StatsGrid cols={4}>
-        <StatCard label="Max Home Price" value={fmt$(result.maxHomePrice)} highlight />
-        <StatCard label="Monthly PITI" value={fmt$(result.monthlyPITI)} />
-        <StatCard label="Front-End Ratio" value={fmtPct(result.frontEndRatio)} />
-        <StatCard label="Back-End Ratio" value={fmtPct(result.backEndRatio)} />
-      </StatsGrid>
-
-      <div className="space-y-3">
-        <p className="text-xs text-muted-foreground font-medium">DTI Ratios vs. Thresholds</p>
-        <ChartContainer config={ratioChartConfig} className="h-[200px] w-full">
-          <BarChart data={ratioData} margin={{ top: 5, right: 10, left: 10, bottom: 5 }}>
-            <CartesianGrid vertical={false} />
-            <XAxis dataKey="name" tickLine={false} axisLine={false} />
-            <YAxis unit="%" tickLine={false} axisLine={false} width={40} />
-            <ChartTooltip content={<ChartTooltipContent />} />
-            <ReferenceLine y={28} stroke="hsl(var(--destructive))" strokeDasharray="3 3" label="28%" />
-            <ReferenceLine y={36} stroke="hsl(var(--destructive))" strokeDasharray="3 3" label="36%" />
-            <Bar dataKey="ratio" fill="var(--color-ratio)" radius={[4, 4, 0, 0]} />
-          </BarChart>
-        </ChartContainer>
-      </div>
-
-      <div className="space-y-3">
-        <p className="text-xs text-muted-foreground font-medium">Monthly PITI Breakdown</p>
-        <ChartContainer config={pitiChartConfig} className="h-[180px] w-full">
-          <BarChart data={pitiData} margin={{ top: 5, right: 10, left: 10, bottom: 5 }}>
-            <CartesianGrid vertical={false} />
-            <XAxis dataKey="name" tickLine={false} axisLine={false} />
-            <YAxis
-              tickLine={false}
-              axisLine={false}
-              width={60}
-              tickFormatter={(v: number) => `$${v}`}
-            />
-            <ChartTooltip content={<ChartTooltipContent />} />
-            <Bar dataKey="amount" fill="var(--color-amount)" radius={[4, 4, 0, 0]} />
-          </BarChart>
-        </ChartContainer>
-      </div>
-
-      <InfoBox>
-        Lenders typically require a{" "}
-        <strong className="text-foreground">front-end ratio ≤ 28%</strong> (housing costs vs.
-        income) and a{" "}
-        <strong className="text-foreground">back-end ratio ≤ 36%</strong> (total debt vs. income).
-        Just because a bank approves you doesn&apos;t mean you should borrow the maximum — aim for
-        housing costs under 25% of gross income to leave room for other goals.
-      </InfoBox>
-    </CalculatorShell>
-  );
+      {!nothing && (
+        <>
+          <div className="mb-2 flex flex-wrap items-baseline justify-between gap-x-6 text-sm">
+            <span className="font-medium">
+              Monthly cost at {moneyAbout(limit.price)}
+            </span>
+            <span className="font-semibold tabular-nums">
+              {money(limit.total)}
+            </span>
+          </div>
+          <SplitBar parts={parts} />
+          <dl className="mt-4 grid gap-x-10 gap-y-2 text-sm sm:grid-cols-2">
+            {parts
+              .filter((p) => p.value > 0)
+              .map((p) => (
+                <div
+                  key={p.label}
+                  className="flex items-center justify-between gap-4"
+                >
+                  <dt className="flex items-center gap-2.5">
+                    <Swatch tone={p.tone} />
+                    {p.label}
+                  </dt>
+                  <dd className="tabular-nums">{money(p.value)}</dd>
+                </div>
+              ))}
+          </dl>
+        </>
+      )}
+    </Calculator>
+  )
 }
