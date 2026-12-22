@@ -41,11 +41,11 @@ const nextTopic = getNextTopic("/topics/taxes-simplified")
 
     <h3 class="font-heading text-lg font-medium mt-8 mb-2">How Tax Brackets Actually Work</h3>
     <p class="text-base text-foreground leading-relaxed">
-      The biggest misconception about taxes is that earning more money can leave you with less. It can't — because the US uses a <strong>progressive, marginal</strong> tax system. Think of it like a series of buckets. The first bucket (up to $11,925 for single filers in 2025) is taxed at 10%. The second bucket ($11,926–$48,475) is taxed at 12%. The third ($48,476–$103,350) at 22%. And so on. Only the money in each bucket gets taxed at that rate. If you get a raise that pushes you from the 12% bracket into the 22% bracket, only the dollars above $48,475 are taxed at 22%. The rest stays at the lower rates.
+      The biggest misconception about taxes is that earning more money can leave you with less. It can't — because the US uses a <strong>progressive, marginal</strong> tax system. Think of it like a series of buckets. The first bucket (up to $12,400 of taxable income for single filers in 2026) is taxed at 10%. The second bucket ($12,401–$50,400) is taxed at 12%. The third ($50,401–$105,700) at 22%. And so on. Only the money in each bucket gets taxed at that rate. If you get a raise that pushes you from the 12% bracket into the 22% bracket, only the dollars above $50,400 are taxed at 22%. The rest stays at the lower rates.
     </p>
 
     <div class="mt-6">
-      <TaxBracketVisualizer client:load />
+      <TaxBracketVisualizer client:visible />
     </div>
 
     <h3 class="font-heading text-lg font-medium mt-8 mb-2">Deductions vs. Credits</h3>
@@ -59,7 +59,7 @@ const nextTopic = getNextTopic("/topics/taxes-simplified")
 
     <h3 class="font-heading text-lg font-medium mt-8 mb-2">Standard Deduction vs. Itemizing</h3>
     <p class="text-base text-foreground leading-relaxed">
-      When you file taxes, you get to subtract either the <strong>standard deduction</strong> (a flat amount set by the government) or your <strong>itemized deductions</strong> (the actual total of your deductible expenses) — whichever is larger. For 2025, the standard deduction is <strong>$15,050 for single filers</strong> and <strong>$30,100 for married filing jointly</strong>. About 90% of taxpayers take the standard deduction because it's higher than what they could itemize. You'd only itemize if your deductible expenses (mortgage interest, state/local taxes up to $10,000, charitable donations, medical expenses above 7.5% of income) exceed the standard deduction.
+      When you file taxes, you get to subtract either the <strong>standard deduction</strong> (a flat amount set by the government) or your <strong>itemized deductions</strong> (the actual total of your deductible expenses) — whichever is larger. For 2026, the standard deduction is <strong>$16,100 for single filers</strong> and <strong>$32,200 for married filing jointly</strong>. About 90% of taxpayers take the standard deduction because it's higher than what they could itemize. You'd only itemize if your deductible expenses (mortgage interest, state/local taxes up to $10,000, charitable donations, medical expenses above 7.5% of income) exceed the standard deduction.
     </p>
 
     <h3 class="font-heading text-lg font-medium mt-8 mb-2">Key Credits You Should Know</h3>
@@ -126,7 +126,7 @@ const nextTopic = getNextTopic("/topics/taxes-simplified")
           </tr>
           <tr class="border-b border-border/50">
             <td class="py-3 pr-4 font-medium">Standard Deduction</td>
-            <td class="py-3 pr-4">A flat amount subtracted from your income before calculating tax. 2025: $15,050 (single), $30,100 (married filing jointly). Most taxpayers take this.</td>
+            <td class="py-3 pr-4">A flat amount subtracted from your income before calculating tax. 2026: $16,100 (single), $32,200 (married filing jointly). Most taxpayers take this.</td>
           </tr>
           <tr class="border-b border-border/50">
             <td class="py-3 pr-4 font-medium">Marginal Tax Rate</td>

@@ -1,217 +1,182 @@
-import { useState, useMemo } from "react";
-import { BarChart, Bar, Cell, XAxis, YAxis, CartesianGrid } from "recharts";
-import {
-  CalculatorField,
-  StatCard,
-  StatsGrid,
-  InfoBox,
-  CalculatorShell,
-} from "@/components/ui/calculator-shared";
-import {
-  ChartContainer,
-  ChartTooltip,
-  ChartTooltipContent,
-  type ChartConfig,
-} from "@/components/ui/chart";
+import { federalTax, type FilingStatus, type TaxYear } from "@/lib/finance"
+import { money, percent } from "@/lib/format"
+import { SplitBar, Swatch } from "./calculator/bars"
+import { Calculator, Figure, Inputs, Lead } from "./calculator/Calculator"
+import { Choice } from "./calculator/Choice"
+import { NumberField } from "./calculator/NumberField"
+import { useInputs } from "./calculator/useInputs"
 
-const BRACKETS_2025_SINGLE = [
-  { rate: 0.1, max: 11_925 },
-  { rate: 0.12, max: 48_475 },
-  { rate: 0.22, max: 103_350 },
-  { rate: 0.24, max: 197_300 },
-  { rate: 0.32, max: 250_525 },
-  { rate: 0.35, max: 626_350 },
-  { rate: 0.37, max: Infinity },
-];
-
-const DISPLAY_RANGES: { min: number; max: number }[] = [
-  { min: 0, max: 11_925 },
-  { min: 11_926, max: 48_475 },
-  { min: 48_476, max: 103_350 },
-  { min: 103_351, max: 197_300 },
-  { min: 197_301, max: 250_525 },
-  { min: 250_526, max: 626_350 },
-  { min: 626_351, max: Infinity },
-];
-
-const BRACKET_COLORS = [
-  { fill: "bg-emerald-500", text: "text-emerald-700 dark:text-emerald-400", dot: "bg-emerald-500" },
-  { fill: "bg-teal-500", text: "text-teal-700 dark:text-teal-400", dot: "bg-teal-500" },
-  { fill: "bg-sky-500", text: "text-sky-700 dark:text-sky-400", dot: "bg-sky-500" },
-  { fill: "bg-amber-500", text: "text-amber-700 dark:text-amber-400", dot: "bg-amber-500" },
-  { fill: "bg-orange-500", text: "text-orange-700 dark:text-orange-400", dot: "bg-orange-500" },
-  { fill: "bg-red-500", text: "text-red-700 dark:text-red-400", dot: "bg-red-500" },
-  { fill: "bg-rose-500", text: "text-rose-700 dark:text-rose-400", dot: "bg-rose-500" },
-];
-
-const BRACKET_HEX_COLORS = [
-  "#10b981",
-  "#14b8a6",
-  "#0ea5e9",
-  "#f59e0b",
-  "#f97316",
-  "#ef4444",
-  "#f43f5e",
-];
-
-const MAX_INCOME = 750_000;
-const DEFAULT_INCOME = 55_000;
-const LAST_BRACKET_VISUAL_CAP = 750_000;
-
-function fmt$(n: number): string {
-  return n.toLocaleString("en-US", {
-    style: "currency",
-    currency: "USD",
-    minimumFractionDigits: 0,
-    maximumFractionDigits: 0,
-  });
+const DEFAULTS = {
+  income: 75_000,
+  status: "single" as FilingStatus,
+  year: "2026" as TaxYear,
 }
-
-function fmtPct(n: number): string {
-  return (n * 100).toFixed(1) + "%";
-}
-
-function fmtRange(min: number, max: number): string {
-  return max === Infinity ? `${fmt$(min)}+` : `${fmt$(min)} – ${fmt$(max)}`;
-}
-
-interface BracketResult {
-  rate: number;
-  label: string;
-  displayMin: number;
-  displayMax: number;
-  amountInBracket: number;
-  taxInBracket: number;
-  fillPct: number;
-  color: (typeof BRACKET_COLORS)[number];
-  active: boolean;
-}
-
-function calculateTax(income: number) {
-  let prevMax = 0;
-  let totalTax = 0;
-  let marginalRate = 0;
-  const brackets: BracketResult[] = [];
-
-  for (let i = 0; i < BRACKETS_2025_SINGLE.length; i++) {
-    const b = BRACKETS_2025_SINGLE[i];
-    const color = BRACKET_COLORS[i];
-    const display = DISPLAY_RANGES[i];
-
-    const amountInBracket = Math.max(0, Math.min(income, b.max) - prevMax);
-    const taxInBracket = amountInBracket * b.rate;
-    totalTax += taxInBracket;
-
-    const active = amountInBracket > 0;
-    if (active) marginalRate = b.rate;
-
-    const visualMax = b.max === Infinity ? LAST_BRACKET_VISUAL_CAP : b.max;
-    const bracketSpan = visualMax - prevMax;
-    const fillPct = bracketSpan > 0 ? Math.min(100, (amountInBracket / bracketSpan) * 100) : 0;
-
-    brackets.push({
-      rate: b.rate,
-      label: `${(b.rate * 100).toFixed(0)}%`,
-      displayMin: display.min,
-      displayMax: display.max,
-      amountInBracket,
-      taxInBracket,
-      fillPct,
-      color,
-      active,
-    });
-
-    prevMax = b.max === Infinity ? LAST_BRACKET_VISUAL_CAP : b.max;
-  }
-
-  return {
-    brackets,
-    totalTax,
-    effectiveRate: income > 0 ? totalTax / income : 0,
-    marginalRate,
-    takeHome: income - totalTax,
-  };
-}
-
-const chartConfig = {
-  tax: { label: "Tax", color: "#0ea5e9" },
-} satisfies ChartConfig;
 
 export default function TaxBracketVisualizer() {
-  const [income, setIncome] = useState(DEFAULT_INCOME);
-  const result = useMemo(() => calculateTax(income), [income]);
-
-  const chartData = result.brackets
-    .map((b, i) => ({ ...b, idx: i }))
-    .filter((b) => b.active)
-    .map((b) => ({
-      name: b.label,
-      range: fmtRange(b.displayMin, b.displayMax),
-      tax: b.taxInBracket,
-      fill: BRACKET_HEX_COLORS[b.idx],
-    }));
+  const { values: v, bind, changed, reset } = useInputs(DEFAULTS)
+  const r = federalTax(v.income, v.status, v.year)
+  const raise = federalTax(v.income + 1_000, v.status, v.year).tax - r.tax
+  const rows = [
+    {
+      key: "deduction",
+      rate: "0%",
+      range: "Standard deduction",
+      amount: r.untaxed,
+      tax: 0,
+    },
+    ...r.brackets
+      .filter((b) => b.amount > 0)
+      .map((b) => ({
+        key: String(b.rate),
+        rate: percent(b.rate),
+        range:
+          b.to === Infinity
+            ? `Over ${money(b.from)}`
+            : b.from === 0
+              ? `First ${money(b.to)}`
+              : `${money(b.from)} to ${money(b.to)}`,
+        amount: b.amount,
+        tax: b.tax,
+      })),
+  ]
+  const widest = Math.max(...rows.map((x) => x.amount), 1)
 
   return (
-    <CalculatorShell
-      title="Tax Bracket Visualizer"
-      description="See how your income is taxed across federal brackets."
+    <Calculator
+      title="How much federal income tax would you pay?"
+      changed={changed}
+      onReset={reset}
+      answer={
+        r.tax === 0 ? (
+          <Lead>
+            You&apos;d owe <Figure>$0</Figure>. The standard deduction covers
+            your first {money(r.deduction)}.
+          </Lead>
+        ) : (
+          <>
+            <Lead>
+              About <Figure>{money(r.tax)}</Figure>, which is{" "}
+              <Figure>{percent(r.effectivePct, 1)}</Figure> of your pay. Your
+              top bracket is {percent(r.marginalPct)}.
+            </Lead>
+            <p>
+              Only the dollars in each bracket are taxed at its rate. A $1,000
+              raise would add {money(raise)} in tax, so you&apos;d keep{" "}
+              {money(1_000 - raise)} of it.
+            </p>
+          </>
+        )
+      }
+      inputs={
+        <Inputs>
+          <NumberField
+            label="Yearly pay before tax"
+            prefix="$"
+            max={10_000_000}
+            slideMax={400_000}
+            step={1_000}
+            className="sm:col-span-2"
+            {...bind("income")}
+          />
+          <Choice
+            label="How you file"
+            options={[
+              { value: "single", label: "Single" },
+              { value: "joint", label: "Married, jointly" },
+              { value: "head", label: "Head of household" },
+            ]}
+            className="sm:col-span-2"
+            {...bind("status")}
+          />
+          <Choice
+            label="Tax year"
+            options={[
+              { value: "2026", label: "2026" },
+              { value: "2027", label: "2027" },
+            ]}
+            hint={
+              v.year === "2026"
+                ? "The return you file in early 2027."
+                : "The return you file in early 2028."
+            }
+            {...bind("year")}
+          />
+        </Inputs>
+      }
+      assumptions={
+        <p>
+          IRS brackets and standard deductions for {v.year}. This covers federal
+          income tax on wages only. Social Security and Medicare (7.65% for most
+          employees) and state tax come on top. Credits, 401(k) contributions
+          and other deductions would lower it.
+        </p>
+      }
     >
-      <CalculatorField
-        id="tax-income"
-        label="Annual Income"
-        value={income}
-        onChange={setIncome}
-        min={0}
-        max={MAX_INCOME}
-        step={500}
-        prefix="$"
-      />
-
-      <StatsGrid cols={4}>
-        <StatCard label="Total Tax" value={fmt$(result.totalTax)} />
-        <StatCard label="Effective Rate" value={fmtPct(result.effectiveRate)} highlight />
-        <StatCard
-          label="Marginal Rate"
-          value={result.marginalRate > 0 ? `${(result.marginalRate * 100).toFixed(0)}%` : "—"}
-        />
-        <StatCard label="Take-Home" value={fmt$(result.takeHome)} />
-      </StatsGrid>
-
-      {income > 0 && chartData.length > 0 && (
-        <div>
-          <p className="text-xs text-muted-foreground mb-1.5">Tax by bracket</p>
-          <ChartContainer config={chartConfig} className="aspect-[3/2]">
-            <BarChart
-              data={chartData}
-              layout="vertical"
-              margin={{ left: 0, right: 12, top: 0, bottom: 0 }}
+      <div className="mb-3 flex flex-wrap gap-x-6 gap-y-1 text-sm text-tool-ink">
+        <span className="flex items-center gap-2">
+          <Swatch tone="gain" /> You keep
+        </span>
+        <span className="flex items-center gap-2">
+          <Swatch tone="cost" /> Tax
+        </span>
+      </div>
+      <table className="w-full text-sm">
+        <caption className="sr-only">Tax by bracket</caption>
+        <thead className="sr-only">
+          <tr>
+            <th scope="col">Rate</th>
+            <th scope="col">Income in this bracket</th>
+            <th scope="col">Tax</th>
+          </tr>
+        </thead>
+        <tbody>
+          {rows.map((x) => (
+            <tr key={x.key}>
+              <th
+                scope="row"
+                className="w-12 py-2 pr-3 text-left align-bottom text-base font-semibold tabular-nums"
+              >
+                {x.rate}
+              </th>
+              <td className="py-2">
+                <span className="mb-1 flex flex-wrap items-baseline gap-x-2">
+                  <span className="text-tool-ink">{x.range}</span>
+                </span>
+                <SplitBar
+                  className="h-5"
+                  max={widest}
+                  parts={[
+                    {
+                      label: "You keep",
+                      value: x.amount - x.tax,
+                      tone: "gain",
+                    },
+                    { label: "Tax", value: x.tax, tone: "cost" },
+                  ]}
+                />
+                <span className="sr-only">{money(x.amount)}</span>
+              </td>
+              <td className="w-24 py-2 pl-3 text-right align-bottom tabular-nums">
+                {money(x.tax)}
+              </td>
+            </tr>
+          ))}
+        </tbody>
+        <tfoot>
+          <tr className="border-t border-foreground/15">
+            <th
+              scope="row"
+              colSpan={2}
+              className="pt-2.5 text-left font-semibold"
             >
-              <CartesianGrid horizontal={false} />
-              <XAxis type="number" tickFormatter={(v: number) => fmt$(v)} />
-              <YAxis dataKey="name" type="category" width={45} tick={{ fontSize: 12 }} />
-              <ChartTooltip
-                content={<ChartTooltipContent formatter={(value) => fmt$(Number(value))} />}
-              />
-              <Bar dataKey="tax" radius={[0, 4, 4, 0]}>
-                {chartData.map((entry, index) => (
-                  <Cell key={index} fill={entry.fill} />
-                ))}
-              </Bar>
-            </BarChart>
-          </ChartContainer>
-        </div>
-      )}
-
-      {income > 0 && result.marginalRate > result.effectiveRate && (
-        <InfoBox>
-          Your <strong className="text-foreground">effective rate</strong> (
-          {fmtPct(result.effectiveRate)}) is always lower than your{" "}
-          <strong className="text-foreground">marginal rate</strong> (
-          {(result.marginalRate * 100).toFixed(0)}%) because only the dollars in each bucket are
-          taxed at that rate. Moving into a higher bracket doesn&apos;t change the rate on income
-          in lower brackets.
-        </InfoBox>
-      )}
-    </CalculatorShell>
-  );
+              Total tax
+            </th>
+            <td className="pt-2.5 text-right font-semibold tabular-nums">
+              {money(r.tax)}
+            </td>
+          </tr>
+        </tfoot>
+      </table>
+    </Calculator>
+  )
 }
